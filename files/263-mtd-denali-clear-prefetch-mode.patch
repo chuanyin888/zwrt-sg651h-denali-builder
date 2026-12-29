@@ -1,0 +1,21 @@
+From: STAR SG651H Denali Builder <builder@local>
+Subject: [PATCH] mtd: rawnand: denali: disable controller prefetch mode during init
+
+Newer ZTE ZX279133 / STAR SG651H OEM U-Boot builds (e.g. V1.0.4 20250924)
+leave the Denali NAND controller PREFETCH_MODE register (0x0c0) enabled
+(0x00000001) when handing off to Linux. Mainline denali_init() never clears
+PREFETCH_MODE, which breaks PIO READID and page reads on cold boot
+("No NAND device found" / IRQ 0x1000 timeouts).
+
+Clear PREFETCH_MODE explicitly in denali_init() before issuing NAND commands.
+
+--- a/drivers/mtd/nand/raw/denali.c
++++ b/drivers/mtd/nand/raw/denali.c
+@@ -1588,6 +1588,7 @@
+ 	iowrite32(0, denali->reg + TRANSFER_SPARE_REG);
+ 	iowrite32(GENMASK(denali->nbanks - 1, 0), denali->reg + RB_PIN_ENABLED);
+ 	iowrite32(CHIP_EN_DONT_CARE__FLAG, denali->reg + CHIP_ENABLE_DONT_CARE);
++	iowrite32(0, denali->reg + PREFETCH_MODE);
+ 	iowrite32(ECC_ENABLE__FLAG, denali->reg + ECC_ENABLE);
+ 	iowrite32(0xffff, denali->reg + SPARE_AREA_MARKER);
+ 	iowrite32(WRITE_PROTECT__FLAG, denali->reg + WRITE_PROTECT);
