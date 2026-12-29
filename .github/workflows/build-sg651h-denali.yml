@@ -132,9 +132,10 @@ jobs:
         run: |
           TAG="${{ steps.source.outputs.tag }}"
           gh release create "$TAG" release_out/* \
+            -R "${{ github.repository }}" \
             --title "ZWRT STAR SG651H (Denali NAND + GPY211) ${TAG}" \
             --notes "Custom build from fxfall/ZWRT@${{ steps.source.outputs.sha }} adapted for STAR SG651H with Parallel Denali NAND (TC58BVG1S3HTA00, 256MiB) and MaxLinear GPY211C 2.5G PHY (MDIO1@0x07)." \
-            || gh release upload "$TAG" release_out/* --clobber
+            || gh release upload "$TAG" release_out/* -R "${{ github.repository }}" --clobber
 
       - name: Upload build log on failure
         if: failure()
