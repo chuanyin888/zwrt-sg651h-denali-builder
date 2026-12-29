@@ -48,6 +48,9 @@ jobs:
           git log -1 --oneline
           cp ../overlay/files/zx279133-star-sg651h.dts \
             target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-star-sg651h.dts
+          cp ../overlay/files/263-mtd-denali-clear-prefetch-mode.patch \
+            target/linux/zte/patches-7.3/263-mtd-denali-clear-prefetch-mode.patch
+          git status --short
           git diff --stat
 
       - name: Free disk space on runner
