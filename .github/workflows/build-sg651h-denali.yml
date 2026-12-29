@@ -1,0 +1,146 @@
+name: Build ZWRT for STAR SG651H (Denali NAND + GPY211)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "files/**"
+      - ".github/workflows/**"
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "fxfall/ZWRT branch, tag, or commit SHA"
+        required: true
+        default: "next"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ZWRT star_sg651h (Denali NAND + GPY211)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout custom DTS overlay
+        uses: actions/checkout@v4
+        with:
+          path: overlay
+
+      - name: Checkout fxfall/ZWRT
+        uses: actions/checkout@v4
+        with:
+          repository: fxfall/ZWRT
+          ref: ${{ inputs.upstream_ref || 'next' }}
+          fetch-depth: 1
+          path: zwrt
+
+      - name: Record upstream revision & apply SG651H Denali+GPY211 DTS
+        id: source
+        working-directory: zwrt
+        run: |
+          sha="$(git rev-parse --short HEAD)"
+          date_tag="$(date -u +%Y%m%d)"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "tag=sg651h-denali-${date_tag}-${sha}" >> "$GITHUB_OUTPUT"
+          echo "Building fxfall/ZWRT@${sha}"
+          git log -1 --oneline
+          cp ../overlay/files/zx279133-star-sg651h.dts \
+            target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-star-sg651h.dts
+          git diff --stat
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext \
+            gcc-multilib g++-multilib git gnutls-dev gperf haveged help2man intltool \
+            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool libyaml-dev libz-dev lld llvm lrzsz mkisofs msmtp nano ninja-build p7zip \
+            p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils \
+            python3-pyelftools python3-distutils qemu-utils re2c rsync scons squashfs-tools \
+            subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
+
+      - name: Update & install feeds
+        working-directory: zwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Generate SG651H (Denali NAND + GPY211) .config
+        working-directory: zwrt
+        run: |
+          cat > .config <<'EOF'
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_star_sg651h=y
+          CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
+          CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y
+          CONFIG_PACKAGE_luci-i18n-package-manager-zh-cn=y
+          CONFIG_PACKAGE_luci-app-ttyd=y
+          CONFIG_PACKAGE_luci-i18n-ttyd-zh-cn=y
+          CONFIG_PACKAGE_curl=y
+          CONFIG_PACKAGE_htop=y
+          CONFIG_CCACHE=y
+          EOF
+          make defconfig
+
+      - name: Download source tarballs
+        working-directory: zwrt
+        run: make download -j"$(nproc)"
+
+      - name: Build firmware
+        working-directory: zwrt
+        run: |
+          set -o pipefail
+          make -j"$(nproc)" 2>&1 | tee ../build.log
+
+      - name: Verify built images & generate SHA256SUMS
+        working-directory: zwrt
+        run: |
+          ls -lh bin/targets/zte/zx279133/
+          mkdir -p ../release_out
+          cp bin/targets/zte/zx279133/*sg651h* ../release_out/
+          cp ../overlay/oem_dump/sg651h_oem_uboot.dtb ../release_out/
+          cd ../release_out
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload firmware artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zwrt-${{ steps.source.outputs.tag }}
+          if-no-files-found: error
+          retention-days: 30
+          path: release_out/*
+
+      - name: Publish GitHub Release
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.source.outputs.tag }}"
+          gh release create "$TAG" release_out/* \
+            --title "ZWRT STAR SG651H (Denali NAND + GPY211) ${TAG}" \
+            --notes "Custom build from fxfall/ZWRT@${{ steps.source.outputs.sha }} adapted for STAR SG651H with Parallel Denali NAND (TC58BVG1S3HTA00, 256MiB) and MaxLinear GPY211C 2.5G PHY (MDIO1@0x07)." \
+            || gh release upload "$TAG" release_out/* --clobber
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ steps.source.outputs.sha }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: build.log
