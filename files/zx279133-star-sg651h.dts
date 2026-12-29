@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/*
+ * STAR SG651H (Denali Parallel NAND + MaxLinear GPY211C 2.5G PHY revision).
+ * Hardware-verified from live OEM U-Boot FDT (SG651 V1.2, vid 0x80008,
+ * U-Boot V1.0.4 20250924, Toshiba TC58BVG1S3HTA00 256MiB SLC NAND,
+ * boot_ctrl 0x10e10170=0x00010011, zx_mdio_extern PHY@0x07 ID=0x67C9DE10).
+ */
+/dts-v1/;
+
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/leds/common.h>
+#include "zx279133-xgpon-onu.dtsi"
+
+/ {
+	model = "STAR SG651H (Denali NAND + GPY211)";
+	compatible = "star,sg651h", "zte,sg651", "zte,zx279133";
+
+	aliases {
+		led-boot = &led_power;
+		led-failsafe = &led_power;
+		led-running = &led_power;
+		led-upgrade = &led_power;
+	};
+
+	ubi-concat {
+		compatible = "mtd-concat";
+		zte,boot-mode-mask = <0x3>;
+		zte,boot-mode-match = <0x1>;
+		devices = <&ubi_part0 &ubi_part1>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				compatible = "linux,ubi";
+				label = "ubi";
+				reg = <0x0 0xe000000>;
+			};
+		};
+	};
+
+	soc {
+		bdinfo@0 {
+			compatible = "zxic,zx279133-board", "zxic,zx-board";
+			board_info_id = <0x80008>;
+			board_info_name = "SG651", "V1.2";
+			outerphy_desc_name = "", "phy_GPY211", "";
+		};
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led_power: led-power {
+			function = LED_FUNCTION_POWER;
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio0 13 GPIO_ACTIVE_LOW>;
+			default-state = "on";
+			retain-state-shutdown;
+		};
+		led-pon {
+			function = "pon";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio1 8 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+		led-los {
+			function = "los";
+			color = <LED_COLOR_ID_RED>;
+			gpios = <&gpio2 2 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+		led-wan {
+			function = "net";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio2 6 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+		led-usb1 {
+			function = "usb1";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio2 3 GPIO_ACTIVE_LOW>;
+			linux,default-trigger = "usbport";
+			trigger-sources = <&usb3_port1>;
+			default-state = "off";
+		};
+		led-phone1 {
+			function = "phone";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio1 5 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+		led-lan2 {
+			function = "lan2";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio4 3 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+		led-lan3 {
+			function = "lan3";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio4 4 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+		led-lan4 {
+			function = "lan4";
+			color = <LED_COLOR_ID_GREEN>;
+			gpios = <&gpio4 5 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+	};
+
+	keys {
+		compatible = "gpio-keys";
+
+		button-restore {
+			label = "restore";
+			gpios = <&gpio0 0 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_RESTART>;
+			debounce-interval = <60>;
+		};
+	};
+};
+
+&mdio1 {
+	status = "okay";
+
+	gpy211c: ethernet-phy@7 {
+		compatible = "ethernet-phy-ieee802.3-c22";
+		reg = <0x7>;
+		zte,led0-active-low;
+	};
+};
+
+&nppt {
+	label = "lan1";
+	phy-handle = <&gpy211c>;
+};
+
+&direct_ge_ports {
+	port@1 { label = "lan2"; };
+	port@2 { label = "lan3"; };
+	port@3 { label = "lan4"; };
+};
+
+&pon_port {
+	txp-gpios = <&gpio0 9 GPIO_ACTIVE_LOW>;
+	opsd-gpios = <&gpio2 1 GPIO_ACTIVE_LOW>;
+};
+
+&usb2 {
+	status = "disabled";
+};
+
+&nand {
+	zte,boot-mode-mask = <0x3>;
+	zte,boot-mode-match = <0x1>;
+	status = "okay";
+
+	nand@0 {
+		reg = <0>;
+		nand-ecc-step-size = <512>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 { label = "u-boot"; reg = <0x00000000 0x00200000>; read-only; };
+			partition@a700000 { label = "parameter tags"; reg = <0x0a700000 0x00300000>; read-only; };
+			partition@200000 { label = "kernel"; reg = <0x00200000 0x00c00000>; };
+			partition@e00000 { label = "usercfg"; reg = <0x00e00000 0x00900000>; read-only; };
+			partition@1700000 { label = "others"; reg = <0x01700000 0x00100000>; read-only; };
+			partition@1800000 { label = "wlan"; reg = <0x01800000 0x00300000>; read-only; };
+			ubi_part0: partition@1b00000 { label = "ubi-part0"; reg = <0x01b00000 0x08c00000>; };
+			ubi_part1: partition@aa00000 { label = "ubi-part1"; reg = <0x0aa00000 0x05400000>; };
+			partition@fe00000 { label = "GN25L95_datas"; reg = <0x0fe00000 0x00200000>; read-only; };
+		};
+	};
+};
